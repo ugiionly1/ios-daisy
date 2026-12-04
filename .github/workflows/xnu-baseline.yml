@@ -1,0 +1,85 @@
+
+name: XNU Upstream Baseline
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build upstream XNU ARM64
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+
+    steps:
+      - name: Select Xcode
+        run: |
+          if [ -d /Applications/Xcode_16.4.app ]; then
+            sudo xcode-select -s /Applications/Xcode_16.4.app
+          fi
+          xcodebuild -version
+          clang --version
+          make --version
+
+      - name: Checkout XNU
+        uses: actions/checkout@v4
+        with:
+          repository: apple-oss-distributions/xnu
+          ref: xnu-8796.141.3
+          path: xnu
+
+      - name: Checkout AvailabilityVersions
+        uses: actions/checkout@v4
+        with:
+          repository: apple-oss-distributions/AvailabilityVersions
+          ref: AvailabilityVersions-141.1
+          path: AvailabilityVersions
+
+      - name: Prepare macOS SDK
+        run: |
+          SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          echo "SDKROOT=$SDKROOT" >> "$GITHUB_ENV"
+          echo "Using SDK: $SDKROOT"
+
+      - name: Install AvailabilityVersions
+        run: |
+          mkdir -p "$RUNNER_TEMP/av-obj"
+          mkdir -p "$RUNNER_TEMP/av-sym"
+          mkdir -p "$RUNNER_TEMP/av-dst"
+
+          make -C AvailabilityVersions install \
+            SRCROOT="$GITHUB_WORKSPACE/AvailabilityVersions" \
+            OBJROOT="$RUNNER_TEMP/av-obj" \
+            SYMROOT="$RUNNER_TEMP/av-sym" \
+            DSTROOT="$RUNNER_TEMP/av-dst"
+
+          sudo ditto "$RUNNER_TEMP/av-dst/usr/local" \
+            "$SDKROOT/usr/local"
+
+      - name: Verify upstream source
+        run: |
+          cd xnu
+          git rev-parse HEAD
+          git status --short
+          grep -n "VMAPPLE" makedefs/MakeInc.def
+
+      - name: Build upstream XNU
+        run: |
+          cd xnu
+
+          make \
+            SDKROOT="$SDKROOT" \
+            TARGET_CONFIGS="DEVELOPMENT ARM64 VMAPPLE" \
+            BUILD_LTO=0 \
+            exporthdrs all
+
+      - name: Upload build output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xnu-upstream-baseline
+          path: xnu/BUILD/
+          if-no-files-found: warn
+          retention-days: 7
