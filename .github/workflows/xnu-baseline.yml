@@ -23,13 +23,12 @@ jobs:
           clang --version
           make --version
 
-      - name: Checkout XNU
+      - name: Checkout patched XNU
         uses: actions/checkout@v4
         with:
-          repository: apple-oss-distributions/xnu
-          ref: xnu-8796.141.3
+          repository: ugiionly1/ios-daisy
+          ref: e98fcef4826048093d5f8be441a7ec866b099ea3
           path: xnu
-
       - name: Checkout AvailabilityVersions
         uses: actions/checkout@v4
         with:
@@ -58,7 +57,7 @@ jobs:
           sudo ditto "$RUNNER_TEMP/av-dst/usr/local" \
             "$SDKROOT/usr/local"
 
-      - name: Verify upstream source
+      - name: Verify patched XNU source
         run: |
           cd xnu
           git rev-parse HEAD
