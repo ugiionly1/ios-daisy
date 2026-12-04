@@ -96,15 +96,20 @@ jobs:
         run: |
           cd xnu
 
-          make \
+          echo "=== SDK ==="
+          xcrun --show-sdk-version
+          xcrun --find clang
+          clang --version
+
+          echo "=== Potential conflicting headers ==="
+          find EXTERNAL_HEADERS -path '*/sys/cdefs.h' -o -path '*/sys/wait.h' || true
+
+          make VERBOSE=YES \
             SDKROOT="$SDKROOT" \
             TARGET_CONFIGS="DEVELOPMENT ARM64 VMAPPLE" \
             BUILD_LTO=0 \
             exporthdrs
 
-          echo "Checking exported headers:"
-          ls -la BUILD/obj/EXPORT_HDRS/
-          ls -la BUILD/obj/EXPORT_HDRS/libsa || true
 
       - name: Build upstream XNU
         run: |
