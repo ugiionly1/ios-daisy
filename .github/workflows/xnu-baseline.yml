@@ -19,6 +19,7 @@ jobs:
           if [ -d /Applications/Xcode_16.4.app ]; then
             sudo xcode-select -s /Applications/Xcode_16.4.app
           fi
+
           xcodebuild -version
           clang --version
           make --version
@@ -29,6 +30,7 @@ jobs:
           repository: ugiionly1/ios-daisy
           ref: e98fcef4826048093d5f8be441a7ec866b099ea3
           path: xnu
+
       - name: Checkout AvailabilityVersions
         uses: actions/checkout@v4
         with:
@@ -57,12 +59,52 @@ jobs:
           sudo ditto "$RUNNER_TEMP/av-dst/usr/local" \
             "$SDKROOT/usr/local"
 
+      - name: Install XNU headers into SDK
+        run: |
+          HDRROOT="$RUNNER_TEMP/xnu-headers"
+
+          mkdir -p "$HDRROOT/obj"
+          mkdir -p "$HDRROOT/sym"
+          mkdir -p "$HDRROOT/dst"
+
+          make -C xnu installhdrs \
+            SDKROOT="$SDKROOT" \
+            ARCH_CONFIGS=ARM64 \
+            SRCROOT="$GITHUB_WORKSPACE/xnu" \
+            OBJROOT="$HDRROOT/obj" \
+            SYMROOT="$HDRROOT/sym" \
+            DSTROOT="$HDRROOT/dst"
+
+          echo "Staged XNU headers:"
+          find "$HDRROOT/dst" -maxdepth 7 -type d | sort | head -100
+
+          sudo ditto "$HDRROOT/dst" "$SDKROOT"
+
+          echo "Checking SDK header directories:"
+          ls -ld "$SDKROOT/usr/local/include/kernel" || true
+          ls -ld "$SDKROOT/System/Library/Frameworks/Kernel.framework/PrivateHeaders/platform" || true
+
       - name: Verify patched XNU source
         run: |
           cd xnu
+
           git rev-parse HEAD
           git status --short
           grep -n "VMAPPLE" makedefs/MakeInc.def
+
+      - name: Export XNU headers
+        run: |
+          cd xnu
+
+          make \
+            SDKROOT="$SDKROOT" \
+            TARGET_CONFIGS="DEVELOPMENT ARM64 VMAPPLE" \
+            BUILD_LTO=0 \
+            exporthdrs
+
+          echo "Checking exported headers:"
+          ls -la BUILD/obj/EXPORT_HDRS/
+          ls -la BUILD/obj/EXPORT_HDRS/libsa || true
 
       - name: Build upstream XNU
         run: |
@@ -72,7 +114,7 @@ jobs:
             SDKROOT="$SDKROOT" \
             TARGET_CONFIGS="DEVELOPMENT ARM64 VMAPPLE" \
             BUILD_LTO=0 \
-            exporthdrs all
+            all
 
       - name: Upload build output
         if: always()
