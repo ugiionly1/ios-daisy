@@ -1,160 +1,122 @@
-
-name: Daisy XNU Build
+name: Daisy XNU
 
 on:
   workflow_dispatch:
+    inputs:
+      macos_version:
+        description: "macOS release whose XNU to build (13.5 = xnu-8796)"
+        default: "13.5"
+      kernel_config:
+        description: "RELEASE / DEVELOPMENT / DEBUG"
+        default: "DEVELOPMENT"
+      machine_config:
+        description: "XNU MACHINE_CONFIG"
+        default: "DAISY"
+      keep_going:
+        description: "make -k (collect all errors)"
+        default: "true"
+
+  push:
+    branches: [main]
+    paths:
+      - "xnu/patches/**"
+      - ".github/workflows/daisy-xnu.yml"
+
+concurrency:
+  group: daisy-xnu-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DXB_REPO: https://github.com/blacktop/darwin-xnu-build
+  # pin a known-good commit of blacktop’s scripts
+  DXB_SHA: 663906528d1cd5ea8fde7de6f16de73db9511549
+  MACOS_VERSION: ${{ inputs.macos_version || '13.5' }}
+  KERNEL_CONFIG: ${{ inputs.kernel_config || 'DEVELOPMENT' }}
+  MACHINE_CONFIG: ${{ inputs.machine_config || 'DAISY' }}
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    # macos-14 keeps Xcode 15.x → iig matches xnu-8796 IORPC
+    runs-on: macos-14
+    timeout-minutes: 120
 
     steps:
-      - name: Checkout ios-daisy
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Checkout upstream XNU
-        uses: actions/checkout@v4
-        with:
-          repository: apple-oss-distributions/xnu
-          ref: xnu-8796.141.3
-          path: xnu
-
-      - name: Checkout AvailabilityVersions
-        uses: actions/checkout@v4
-        with:
-          repository: apple-oss-distributions/AvailabilityVersions
-          path: AvailabilityVersions
-
-      - name: Check toolchain
+      - name: Fetch blacktop/darwin-xnu-build
         run: |
+          git init -q dxb
+          git -C dxb fetch -q --depth 1 "$DXB_REPO" "$DXB_SHA"
+          git -C dxb checkout -q FETCH_HEAD
+
+          # drop your daisy patches next to blacktop’s
+          mkdir -p dxb/patches
+          if [ -d xnu/patches ]; then
+            cp xnu/patches/*.patch xnu/patches/*.sh dxb/patches/ 2>/dev/null || true
+          fi
+
+          # libfirehose is arm64e-only by default; we need plain arm64 for daisy
+          sed -i '' \
+            's/ARCHS="x86_64 arm64e" VALID_ARCHS="x86_64 arm64e"/ARCHS="x86_64 arm64e arm64" VALID_ARCHS="x86_64 arm64e arm64"/' \
+            dxb/build.sh
+
+          echo "Patches present:"
+          ls -la dxb/patches || true
+
+      - name: Dependencies
+        run: |
+          brew install jq gum bash cmake ninja || true
+          # build.sh only checks that xcodes exists
+          printf '#!/bin/sh\nexit 0\n' | sudo tee /usr/local/bin/xcodes >/dev/null
+          sudo chmod +x /usr/local/bin/xcodes
+
+          XC=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | head -1)
+          echo "DEVELOPER_DIR=$XC/Contents/Developer" >> "$GITHUB_ENV"
+          sudo xcode-select -s "$XC"
           xcodebuild -version
-          clang --version
-          make --version
-          cmake --version
-          ninja --version
+          xcrun --find iig || true
 
-      - name: Apply Daisy patch
-        working-directory: xnu
+      - name: Build
+        working-directory: dxb
+        env:
+          MAKEFLAGS: ${{ inputs.keep_going == 'false' && '' || '-k' }}
         run: |
-          git apply --check ../patches/daisy-build.patch
-          git apply ../patches/daisy-build.patch
+          # blacktop’s script reads these env vars
+          export MACOS_VERSION KERNEL_CONFIG ARCH_CONFIG=ARM64 MACHINE_CONFIG
+          bash -x build.sh
 
-      - name: Build Apple availability tool
-        run: |
-          make -C AvailabilityVersions install
-
-          AVAILABILITY_TOOL="AvailabilityVersions/dst/usr/local/libexec/availability.pl"
-
-          test -x "$AVAILABILITY_TOOL"
-          "$AVAILABILITY_TOOL" --ios
-          "$AVAILABILITY_TOOL" --macosx
-
-      - name: Install availability tool into SDK
-        run: |
-          SDK="$(xcrun --sdk macosx --show-sdk-path)"
-          AVAILABILITY_TOOL="AvailabilityVersions/dst/usr/local/libexec/availability.pl"
-
-          sudo mkdir -p "$SDK/usr/local/libexec"
-          sudo install -m 755 "$AVAILABILITY_TOOL" \
-            "$SDK/usr/local/libexec/availability.pl"
-
-      - name: Remove unsupported Clang flag
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-
-          root = Path("xnu")
-          flag = "-enable-trivial-auto-var-init-zero-knowing-it-will-be-removed-from-clang"
-          changed = []
-
-          for path in root.rglob("*"):
-              if not path.is_file():
-                  continue
-              if ".git" in path.parts or "BUILD" in path.parts:
-                  continue
-
-              try:
-                  content = path.read_text()
-              except (UnicodeDecodeError, OSError):
-                  continue
-
-              if flag in content:
-                  path.write_text(content.replace(flag, ""))
-                  changed.append(str(path))
-
-          print("Files changed:")
-          for path in changed:
-              print(path)
-
-          if not changed:
-              print("Flag not found in source files.")
-          PY
-
-      - name: Diagnose SDK and headers
-        run: |
-          SDK="$(xcrun --sdk macosx --show-sdk-path)"
-
-          echo "=== SDK path ==="
-          echo "$SDK"
-
-          echo "=== SDK kernel include ==="
-          ls -ld "$SDK/usr/local/include/kernel" || true
-
-          echo "=== SDK private platform headers ==="
-          ls -ld "$SDK/System/Library/Frameworks/Kernel.framework/Versions/A/PrivateHeaders/platform" || true
-
-          echo "=== XNU exported headers ==="
-          find xnu/BUILD/obj/EXPORT_HDRS -maxdepth 3 -type d -print 2>/dev/null || true
-
-          echo "=== Kernel SDK directories ==="
-          find /Library/Developer/KDKs -maxdepth 3 -type d -print 2>/dev/null || true
-      
-      - name: Check IIG
-        run: |
-          IIG="$(xcrun -sdk macosx -find iig)"
-          echo "IIG path: $IIG"
-          "$IIG" --version || true
-      
-      - name: Build Daisy XNU
-        run: |
-          export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
-          export CC="$(xcrun --find clang)"
-          export CXX="$(xcrun --find clang++)"
-
-          make -C xnu \
-            TARGET_CONFIGS="DEVELOPMENT ARM64 DAISY" \
-            exporthdrs all
-
-      - name: Collect genassym diagnostics
+      - name: Collect kernels
         if: always()
         run: |
-          echo "=== genassym reproduction scripts ==="
-          find /var/folders -type f -name 'genassym-*.sh' \
-            -exec sh -c 'echo "=== $1 ==="; cat "$1"' _ {} \; \
-            2>/dev/null || true
+          mkdir -p out
+          # blacktop drops the kernel under fakeroot or build/
+          find dxb -name 'kernel.*' -type f 2>/dev/null | head -20
+          cp -R dxb/fakeroot/System/Library/Kernels/. out/ 2>/dev/null || true
+          cp dxb/build/xnu.obj/*/kernel.* out/ 2>/dev/null || true
+          ls -la out || true
+          (cd out && shasum -a 256 kernel.* > SHA256SUMS) 2>/dev/null || true
 
-          echo "=== generated preprocessed source ==="
-          find /var/folders -type f -name 'genassym-*.c' \
-            -exec ls -lh {} \; 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: daisy-xnu-${{ env.KERNEL_CONFIG }}-${{ env.MACHINE_CONFIG }}
+          path: out/
+          if-no-files-found: warn
+          retention-days: 14
 
-          echo "=== Clang crash reports ==="
-          find /Users/runner/Library/Logs/DiagnosticReports \
-            -type f -name 'clang*.crash' \
-            -print 2>/dev/null || true
-
-          for file in /Users/runner/Library/Logs/DiagnosticReports/clang*.crash; do
-            if [ -f "$file" ]; then
-              echo "=== $file ==="
-              head -n 120 "$file"
-            fi
-          done
-
-      - name: Show build outputs
+      - name: Package build tree (for local debug)
         if: always()
         run: |
-          echo "=== XNU build outputs ==="
-          find xnu/BUILD -type f \( \
-            -name "kernel" -o \
-            -name "*.bin" -o \
-            -name "*.mach" \
-          \) -print 2>/dev/null || true
+          tar czf buildtree.tgz \
+            --exclude='*.o' --exclude='*.cpo' --exclude='*.a' \
+            --exclude='*.dSYM' --exclude='*.unstripped' --exclude='.git' \
+            -C dxb build/xnu.obj fakeroot xnu 2>/dev/null || true
+          ls -lh buildtree.tgz || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: daisy-buildtree
+          path: buildtree.tgz
+          if-no-files-found: warn
+          retention-days: 7
