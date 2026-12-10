@@ -1,5 +1,4 @@
-
-name: XNU Upstream Baseline
+name: XNU Upstream Baseline (VMAPPLE)
 
 on:
   workflow_dispatch:
@@ -9,26 +8,25 @@ permissions:
 
 jobs:
   build:
-    name: Build upstream XNU ARM64
-    runs-on: macos-15-intel
+    name: Build upstream XNU ARM64 (VMAPPLE)
+    runs-on: macos-14          # stay on 14 for xnu-8796 / iig compatibility
     timeout-minutes: 90
 
     steps:
       - name: Select Xcode
         run: |
-          if [ -d /Applications/Xcode_16.4.app ]; then
-            sudo xcode-select -s /Applications/Xcode_16.4.app
+          XC=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | head -1)
+          if [ -n "$XC" ]; then
+            sudo xcode-select -s "$XC"
           fi
-
           xcodebuild -version
           clang --version
-          make --version
 
-      - name: Checkout patched XNU
+      - name: Checkout clean XNU 8796
         uses: actions/checkout@v4
         with:
-          repository: ugiionly1/ios-daisy
-          ref: e98fcef4826048093d5f8be441a7ec866b099ea3
+          repository: apple-oss-distributions/xnu
+          ref: rel/xnu-8796
           path: xnu
 
       - name: Checkout AvailabilityVersions
@@ -38,7 +36,7 @@ jobs:
           ref: AvailabilityVersions-141.1
           path: AvailabilityVersions
 
-      - name: Prepare macOS SDK
+      - name: Prepare SDK
         run: |
           SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
           echo "SDKROOT=$SDKROOT" >> "$GITHUB_ENV"
@@ -46,27 +44,18 @@ jobs:
 
       - name: Install AvailabilityVersions
         run: |
-          mkdir -p "$RUNNER_TEMP/av-obj"
-          mkdir -p "$RUNNER_TEMP/av-sym"
-          mkdir -p "$RUNNER_TEMP/av-dst"
-
+          mkdir -p "$RUNNER_TEMP/av-"{obj,sym,dst}
           make -C AvailabilityVersions install \
             SRCROOT="$GITHUB_WORKSPACE/AvailabilityVersions" \
             OBJROOT="$RUNNER_TEMP/av-obj" \
             SYMROOT="$RUNNER_TEMP/av-sym" \
             DSTROOT="$RUNNER_TEMP/av-dst"
-
-          sudo ditto "$RUNNER_TEMP/av-dst/usr/local" \
-            "$SDKROOT/usr/local"
+          sudo ditto "$RUNNER_TEMP/av-dst/usr/local" "$SDKROOT/usr/local"
 
       - name: Install XNU headers into SDK
         run: |
           HDRROOT="$RUNNER_TEMP/xnu-headers"
-
-          mkdir -p "$HDRROOT/obj"
-          mkdir -p "$HDRROOT/sym"
-          mkdir -p "$HDRROOT/dst"
-
+          mkdir -p "$HDRROOT"/{obj,sym,dst}
           make -C xnu installhdrs \
             SDKROOT="$SDKROOT" \
             ARCH_CONFIGS=ARM64 \
@@ -74,58 +63,22 @@ jobs:
             OBJROOT="$HDRROOT/obj" \
             SYMROOT="$HDRROOT/sym" \
             DSTROOT="$HDRROOT/dst"
-
-          echo "Staged XNU headers:"
-          find "$HDRROOT/dst" -maxdepth 7 -type d | sort | head -100
-
           sudo ditto "$HDRROOT/dst" "$SDKROOT"
 
-          echo "Checking SDK header directories:"
-          ls -ld "$SDKROOT/usr/local/include/kernel" || true
-          ls -ld "$SDKROOT/System/Library/Frameworks/Kernel.framework/PrivateHeaders/platform" || true
-
-      - name: Verify patched XNU source
+      - name: Build
+        working-directory: xnu
         run: |
-          cd xnu
-
-          git rev-parse HEAD
-          git status --short
-          grep -n "VMAPPLE" makedefs/MakeInc.def
-
-      - name: Export XNU headers
-        run: |
-          cd xnu
-
-          echo "=== SDK ==="
-          xcrun --show-sdk-version
-          xcrun --find clang
-          clang --version
-
-          echo "=== Potential conflicting headers ==="
-          find EXTERNAL_HEADERS -path '*/sys/cdefs.h' -o -path '*/sys/wait.h' || true
-
-          make VERBOSE=YES \
-            SDKROOT="$SDKROOT" \
-            TARGET_CONFIGS="DEVELOPMENT ARM64 VMAPPLE" \
-            BUILD_LTO=0 \
-            exporthdrs
-
-
-      - name: Build upstream XNU
-        run: |
-          cd xnu
-
           make \
             SDKROOT="$SDKROOT" \
             TARGET_CONFIGS="DEVELOPMENT ARM64 VMAPPLE" \
             BUILD_LTO=0 \
             all
 
-      - name: Upload build output
+      - name: Upload
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: xnu-upstream-baseline
+          name: xnu-upstream-vmapple
           path: xnu/BUILD/
           if-no-files-found: warn
           retention-days: 7
