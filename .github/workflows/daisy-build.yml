@@ -17,10 +17,10 @@ on:
         default: "true"
 
   push:
-    branches: [main]
+    branches: [main, add-daisy-workflow]
     paths:
-      - "xnu/patches/**"
-      - ".github/workflows/daisy-xnu.yml"
+      - "patches/**"
+      - ".github/workflows/daisy-build.yml"
 
 concurrency:
   group: daisy-xnu-${{ github.ref }}
@@ -36,7 +36,7 @@ env:
 
 jobs:
   build:
-    # macos-14 retired Nov 2026 → use macos-15 and pick oldest Xcode
+    # macos-15 Intel is retained here because this pinned toolchain setup was tested on it.
     runs-on: macos-15-intel
     timeout-minutes: 120
 
@@ -49,19 +49,23 @@ jobs:
           git -C dxb fetch -q --depth 1 "$DXB_REPO" "$DXB_SHA"
           git -C dxb checkout -q FETCH_HEAD
 
-          # drop your daisy patches next to blacktop’s
+          # Blacktop uses dxb/patches for macOS 13.5 (XNU 8796).
+          # The repository stores the Daisy patch at the top-level patches/ directory.
           mkdir -p dxb/patches
-          if [ -d xnu/patches ]; then
-            cp xnu/patches/*.patch xnu/patches/*.sh dxb/patches/ 2>/dev/null || true
+          if [ ! -f patches/daisy-build.patch ]; then
+            echo "::error::Missing patches/daisy-build.patch in the repository checkout"
+            exit 1
           fi
+          cp patches/daisy-build.patch dxb/patches/
+
+          echo "Daisy patch staged for Blacktop:"
+          ls -l dxb/patches/daisy-build.patch
+          shasum -a 256 dxb/patches/daisy-build.patch
 
           # libfirehose is arm64e-only by default; we need plain arm64 for daisy
           sed -i '' \
             's/ARCHS="x86_64 arm64e" VALID_ARCHS="x86_64 arm64e"/ARCHS="x86_64 arm64e arm64" VALID_ARCHS="x86_64 arm64e arm64"/' \
             dxb/build.sh
-
-          echo "Patches present:"
-          ls -la dxb/patches || true
 
       - name: Dependencies
         run: |
@@ -78,6 +82,10 @@ jobs:
           if [ -z "$XC" ]; then
             XC=$(ls -d /Applications/Xcode.app 2>/dev/null | head -1)
           fi
+          if [ -z "$XC" ]; then
+            echo "::error::No Xcode installation found"
+            exit 1
+          fi
           echo "Selected: $XC"
           echo "DEVELOPER_DIR=$XC/Contents/Developer" >> "$GITHUB_ENV"
           sudo xcode-select -s "$XC"
@@ -90,7 +98,6 @@ jobs:
         env:
           MAKEFLAGS: ${{ inputs.keep_going == 'false' && '' || '-k' }}
         run: |
-          # blacktop’s script reads these env vars
           export MACOS_VERSION KERNEL_CONFIG ARCH_CONFIG=ARM64 MACHINE_CONFIG
           bash -x build.sh
 
@@ -98,7 +105,6 @@ jobs:
         if: always()
         run: |
           mkdir -p out
-          # blacktop drops the kernel under fakeroot or build/
           find dxb -name 'kernel.*' -type f 2>/dev/null | head -20
           cp -R dxb/fakeroot/System/Library/Kernels/. out/ 2>/dev/null || true
           cp dxb/build/xnu.obj/*/kernel.* out/ 2>/dev/null || true
