@@ -9,8 +9,8 @@ permissions:
 jobs:
   build:
     name: Build upstream XNU ARM64 (VMAPPLE)
-    runs-on: macos-14          # stay on 14 for xnu-8796 / iig compatibility
-    timeout-minutes: 90
+    runs-on: macos-15-intel
+    timeout-minutes: 120
 
     steps:
       - name: Select Xcode
