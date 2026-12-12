@@ -36,8 +36,8 @@ env:
 
 jobs:
   build:
-    # macos-14 keeps Xcode 15.x → iig matches xnu-8796 IORPC
-    runs-on: macos-14
+    # macos-14 retired Nov 2026 → use macos-15 and pick oldest Xcode
+    runs-on: macos-15-intel
     timeout-minutes: 120
 
     steps:
@@ -70,11 +70,20 @@ jobs:
           printf '#!/bin/sh\nexit 0\n' | sudo tee /usr/local/bin/xcodes >/dev/null
           sudo chmod +x /usr/local/bin/xcodes
 
+          echo "Available Xcodes:"
+          ls -d /Applications/Xcode*.app 2>/dev/null || true
+
+          # Prefer the oldest installed Xcode (best chance for xnu-8796 iig)
           XC=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | head -1)
+          if [ -z "$XC" ]; then
+            XC=$(ls -d /Applications/Xcode.app 2>/dev/null | head -1)
+          fi
+          echo "Selected: $XC"
           echo "DEVELOPER_DIR=$XC/Contents/Developer" >> "$GITHUB_ENV"
           sudo xcode-select -s "$XC"
           xcodebuild -version
           xcrun --find iig || true
+          clang --version
 
       - name: Build
         working-directory: dxb
