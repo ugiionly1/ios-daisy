@@ -1,4 +1,4 @@
-name: XNU Upstream Baseline (VMAPPLE)
+name: XNU Upstream Baseline (VMAPPLE via blacktop)
 
 on:
   workflow_dispatch:
@@ -6,79 +6,60 @@ on:
 permissions:
   contents: read
 
+env:
+  DXB_REPO: https://github.com/blacktop/darwin-xnu-build
+  DXB_SHA: 663906528d1cd5ea8fde7de6f16de73db9511549
+  MACOS_VERSION: "13.5"
+  KERNEL_CONFIG: DEVELOPMENT
+  MACHINE_CONFIG: VMAPPLE
+
 jobs:
   build:
-    name: Build upstream XNU ARM64 (VMAPPLE)
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 120
 
     steps:
-      - name: Select Xcode
+      - uses: actions/checkout@v4
+
+      - name: Fetch blacktop/darwin-xnu-build
         run: |
+          git init -q dxb
+          git -C dxb fetch -q --depth 1 "$DXB_REPO" "$DXB_SHA"
+          git -C dxb checkout -q FETCH_HEAD
+          sed -i '' \
+            's/ARCHS="x86_64 arm64e" VALID_ARCHS="x86_64 arm64e"/ARCHS="x86_64 arm64e arm64" VALID_ARCHS="x86_64 arm64e arm64"/' \
+            dxb/build.sh || true
+
+      - name: Dependencies
+        run: |
+          brew install jq gum bash cmake ninja || true
+          printf '#!/bin/sh\nexit 0\n' | sudo tee /usr/local/bin/xcodes >/dev/null
+          sudo chmod +x /usr/local/bin/xcodes
           XC=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | head -1)
-          if [ -n "$XC" ]; then
-            sudo xcode-select -s "$XC"
-          fi
+          [ -z "$XC" ] && XC=$(ls -d /Applications/Xcode.app 2>/dev/null | head -1)
+          echo "DEVELOPER_DIR=$XC/Contents/Developer" >> "$GITHUB_ENV"
+          sudo xcode-select -s "$XC"
           xcodebuild -version
-          clang --version
-
-      - name: Checkout clean XNU 8796
-        uses: actions/checkout@v4
-        with:
-          repository: apple-oss-distributions/xnu
-          ref: rel/xnu-8796
-          path: xnu
-
-      - name: Checkout AvailabilityVersions
-        uses: actions/checkout@v4
-        with:
-          repository: apple-oss-distributions/AvailabilityVersions
-          ref: AvailabilityVersions-141.1
-          path: AvailabilityVersions
-
-      - name: Prepare SDK
-        run: |
-          SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
-          echo "SDKROOT=$SDKROOT" >> "$GITHUB_ENV"
-          echo "Using SDK: $SDKROOT"
-
-      - name: Install AvailabilityVersions
-        run: |
-          mkdir -p "$RUNNER_TEMP/av-"{obj,sym,dst}
-          make -C AvailabilityVersions install \
-            SRCROOT="$GITHUB_WORKSPACE/AvailabilityVersions" \
-            OBJROOT="$RUNNER_TEMP/av-obj" \
-            SYMROOT="$RUNNER_TEMP/av-sym" \
-            DSTROOT="$RUNNER_TEMP/av-dst"
-          sudo ditto "$RUNNER_TEMP/av-dst/usr/local" "$SDKROOT/usr/local"
-
-      - name: Install XNU headers into SDK
-        run: |
-          HDRROOT="$RUNNER_TEMP/xnu-headers"
-          mkdir -p "$HDRROOT"/{obj,sym,dst}
-          make -C xnu installhdrs \
-            SDKROOT="$SDKROOT" \
-            ARCH_CONFIGS=ARM64 \
-            SRCROOT="$GITHUB_WORKSPACE/xnu" \
-            OBJROOT="$HDRROOT/obj" \
-            SYMROOT="$HDRROOT/sym" \
-            DSTROOT="$HDRROOT/dst"
-          sudo ditto "$HDRROOT/dst" "$SDKROOT"
 
       - name: Build
-        working-directory: xnu
+        working-directory: dxb
         run: |
-          make \
-            SDKROOT="$SDKROOT" \
-            TARGET_CONFIGS="DEVELOPMENT ARM64 VMAPPLE" \
-            BUILD_LTO=0 \
-            all
+          export MACOS_VERSION KERNEL_CONFIG ARCH_CONFIG=ARM64 MACHINE_CONFIG
+          bash -x build.sh
 
-      - name: Upload
+      - name: Collect
         if: always()
-        uses: actions/upload-artifact@v4
+        run: |
+          mkdir -p out
+          find dxb -name 'kernel.*' -type f 2>/dev/null | head -20
+          cp -R dxb/fakeroot/System/Library/Kernels/. out/ 2>/dev/null || true
+          cp dxb/build/xnu.obj/*/kernel.* out/ 2>/dev/null || true
+          ls -la out || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: xnu-upstream-vmapple
-          path: xnu/BUILD/
+          name: xnu-upstream-vmapple-blacktop
+          path: out/
           if-no-files-found: warn
           retention-days: 7
