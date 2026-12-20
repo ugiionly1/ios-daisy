@@ -272,3 +272,12 @@ Running log for ios-daisy (iOS 16 on Xiaomi Mi A2 Lite, daisy, MSM8953).
   both milestones above reached.
 - 2026-11-08: extracted the IPSW; BuildManifest lists two device classes (d22ap, d221ap).
 - 2026-11-07: downloaded the iPhone X IPSW from ipsw.me.
+
+
+### December 20, 2026 — Daisy build patch application fix
+
+- Updated `patches/daisy-build.patch` on branch `add-daisy-workflow`.
+- Removed the standalone `INCFLAGS_PLATFORM` replacement hunk in `makedefs/MakeInc.def`; CI previously reported that this hunk failed to apply, causing the patch step to skip the entire Daisy build patch.
+- Kept the Daisy machine configuration addition and the other existing patch changes intact.
+- Commit: `7d591521ec290fbde6aadb530163664cab718ada`.
+- **Not yet verified:** no new CI run has confirmed that the full patch applies or that the build proceeds past machine-configuration validation. The patch still needs a fresh `git apply --check` against the exact post-preparation XNU worktree.
