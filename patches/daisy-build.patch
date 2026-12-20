@@ -288,10 +288,16 @@ index 94545341..8b8f9575 100644
  #include <pexpert/arm64/BCM2837.h>
 
 diff --git a/bsd/sys/uio_internal.h b/bsd/sys/uio_internal.h
-@@ -169,5 +169,16 @@
+@@ -163,11 +163,16 @@
+-/*
+- * UIO_SIZEOF - return the amount of space a uio_t requires to
+- *\tcontain the given number of iovecs.  Use this macro to
+- *  create a stack buffer (of type uio_stackbuf_t to ensure
+- *  alignment requirements) that can be passed to
+- *  uio_createwithbuffer.
 - */
 -#define UIO_SIZEOF( a_iovcount ) \
--	( sizeof(struct uio) + UIO_SIZEOF_IOVS(a_iovcount) )
+-\t( sizeof(struct uio) + UIO_SIZEOF_IOVS(a_iovcount) )
 -
 -typedef char __attribute__((aligned(_Alignof(union iovecs)))) uio_stackbuf_t;
 +/*
