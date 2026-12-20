@@ -99,6 +99,9 @@ jobs:
           MAKEFLAGS: ${{ inputs.keep_going == 'false' && '' || '-k' }}
         run: |
           export MACOS_VERSION KERNEL_CONFIG ARCH_CONFIG=ARM64 MACHINE_CONFIG
+          # XNU 8796 defaults ARM64 to arm64e when no EmbeddedDeviceMap exists.
+          # Daisy's Cortex-A53 is standard ARMv8-A, so force the kernel arch to arm64.
+          export ARCH_STRING_FOR_CURRENT_MACHINE_CONFIG=arm64
           bash -x build.sh
 
       - name: Collect kernels
