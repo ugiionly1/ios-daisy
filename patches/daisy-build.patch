@@ -45,9 +45,6 @@ index 5bd6f23d..dde5e22d 100644
  # Opt-ins:
  WARNFLAGS_STD := $(WARNFLAGS_STD) \
  	-Wpointer-arith \
-@@ -888 +899 @@
--INCFLAGS_PLATFORM = -I$(SDKROOT)/$(KPINCDIR)/platform
-+INCFLAGS_PLATFORM = $(if $(wildcard $(SDKROOT)/$(KPINCDIR)/platform),-I$(SDKROOT)/$(KPINCDIR)/platform)
 
 diff --git a/makedefs/MakeInc.rule b/makedefs/MakeInc.rule
 index 59e4063b..053d2a70 100644
