@@ -288,6 +288,8 @@ index 94545341..8b8f9575 100644
  #include <pexpert/arm64/BCM2837.h>
 
 diff --git a/bsd/sys/uio_internal.h b/bsd/sys/uio_internal.h
+--- a/bsd/sys/uio_internal.h
++++ b/bsd/sys/uio_internal.h
 @@ -163,11 +163,16 @@
 -/*
 - * UIO_SIZEOF - return the amount of space a uio_t requires to
@@ -317,6 +319,8 @@ diff --git a/bsd/sys/uio_internal.h b/bsd/sys/uio_internal.h
 +	uint64_t name[P2ROUNDUP(UIO_SIZEOF(niov), sizeof(uint64_t)) \
 +	    / sizeof(uint64_t)]
 diff --git a/bsd/vfs/vfs_attrlist.c b/bsd/vfs/vfs_attrlist.c
+--- a/bsd/vfs/vfs_attrlist.c
++++ b/bsd/vfs/vfs_attrlist.c
 @@ -881,1 +881,1 @@
 -	uio_stackbuf_t    uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
@@ -333,6 +337,8 @@ diff --git a/bsd/vfs/vfs_attrlist.c b/bsd/vfs/vfs_attrlist.c
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
 diff --git a/security/mac_vfs_subr.c b/security/mac_vfs_subr.c
+--- a/security/mac_vfs_subr.c
++++ b/security/mac_vfs_subr.c
 @@ -170,1 +170,1 @@
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
@@ -340,10 +346,14 @@ diff --git a/security/mac_vfs_subr.c b/security/mac_vfs_subr.c
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
 diff --git a/bsd/vfs/vfs_lookup.c b/bsd/vfs/vfs_lookup.c
+--- a/bsd/vfs/vfs_lookup.c
++++ b/bsd/vfs/vfs_lookup.c
 @@ -1673,1 +1673,1 @@
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
 diff --git a/bsd/vfs/vfs_quota.c b/bsd/vfs/vfs_quota.c
+--- a/bsd/vfs/vfs_quota.c
++++ b/bsd/vfs/vfs_quota.c
 @@ -385,1 +385,1 @@
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
@@ -357,10 +367,14 @@ diff --git a/bsd/vfs/vfs_quota.c b/bsd/vfs/vfs_quota.c
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
 diff --git a/bsd/vfs/vfs_subr.c b/bsd/vfs/vfs_subr.c
+--- a/bsd/vfs/vfs_subr.c
++++ b/bsd/vfs/vfs_subr.c
 @@ -11024,1 +11024,1 @@
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
 diff --git a/bsd/vfs/vfs_syscalls.c b/bsd/vfs/vfs_syscalls.c
+--- a/bsd/vfs/vfs_syscalls.c
++++ b/bsd/vfs/vfs_syscalls.c
 @@ -7267,1 +7267,1 @@
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
