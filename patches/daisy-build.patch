@@ -290,7 +290,10 @@ index 94545341..8b8f9575 100644
 diff --git a/bsd/sys/uio_internal.h b/bsd/sys/uio_internal.h
 --- a/bsd/sys/uio_internal.h
 +++ b/bsd/sys/uio_internal.h
-@@ -163,11 +163,16 @@
+@@ -160,17 +160,22 @@
+ #define UIO_SIZEOF_IOVS( a_iovcount ) \
+ 	( MAX(sizeof(struct user_iovec), sizeof(struct kern_iovec)) * (a_iovcount) )
+ 
 -/*
 - * UIO_SIZEOF - return the amount of space a uio_t requires to
 - *	contain the given number of iovecs.  Use this macro to
@@ -318,90 +321,231 @@ diff --git a/bsd/sys/uio_internal.h b/bsd/sys/uio_internal.h
 +#define UIO_STACKBUF(name, niov) \
 +	uint64_t name[P2ROUNDUP(UIO_SIZEOF(niov), sizeof(uint64_t)) \
 +	    / sizeof(uint64_t)]
+ 
+ #define UIO_IS_USER_SPACE32( a_uio_t )  \
+ 	( (a_uio_t)->uio_segflg == UIO_USERSPACE32 || (a_uio_t)->uio_segflg == UIO_PHYS_USERSPACE32 || \
 diff --git a/bsd/vfs/vfs_attrlist.c b/bsd/vfs/vfs_attrlist.c
 --- a/bsd/vfs/vfs_attrlist.c
 +++ b/bsd/vfs/vfs_attrlist.c
-@@ -881,1 +881,1 @@
+@@ -878,7 +878,7 @@
+ setattrlist_setfinderinfo(vnode_t vp, char *fndrinfo, struct vfs_context *ctx)
+ {
+ 	uio_t   auio;
 -	uio_stackbuf_t    uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
-@@ -1850,1 +1850,1 @@
+ 	int     error;
+ 
+ 	if ((auio = uio_createwithbuffer(1, 0, UIO_SYSSPACE, UIO_WRITE, uio_buf, sizeof(uio_buf))) == NULL) {
+@@ -1847,7 +1847,7 @@
+ 		error = 0;
+ 		if (vp && !is_bulk) {
+ 			uio_t   auio;
 -			uio_stackbuf_t    uio_buf[UIO_SIZEOF(1)];
 +			UIO_STACKBUF(uio_buf, 1);
-@@ -3123,1 +3123,1 @@
+ 
+ 			if ((auio = uio_createwithbuffer(1, 0, UIO_SYSSPACE,
+ 			    UIO_READ, uio_buf, sizeof(uio_buf))) == NULL) {
+@@ -3120,7 +3120,7 @@
+ 	int             pack_invalid;
+ 	int             vtype = 0;
+ 	uio_t           auio;
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
-@@ -3477,1 +3477,1 @@
+ 	// must be true for fork attributes to be used as new common attributes
+ 	const int use_fork = (options & FSOPT_ATTR_CMN_EXTENDED) != 0;
+ 
+@@ -3474,7 +3474,7 @@
+     int *eofflagp)
+ {
+ 	uio_t rdir_uio;
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
-@@ -4051,1 +4051,1 @@
+ 	size_t rdirbufsiz;
+ 	size_t rdirbufused;
+ 	int eofflag;
+@@ -4048,7 +4048,7 @@
+ 	enum uio_seg segflg;
+ 	int count;
+ 	uio_t auio = NULL;
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
+ 	kauth_action_t action;
+ 	int eofflag;
+ 	uint64_t options;
 diff --git a/security/mac_vfs_subr.c b/security/mac_vfs_subr.c
 --- a/security/mac_vfs_subr.c
 +++ b/security/mac_vfs_subr.c
-@@ -170,1 +170,1 @@
+@@ -167,7 +167,7 @@
+ {
+ 	vfs_context_t ctx;
+ 	int options = XATTR_NOSECURITY;
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
-@@ -201,1 +201,1 @@
+ 	uio_t auio;
+ 	int error;
+ 
+@@ -198,7 +198,7 @@
+ {
+ 	vfs_context_t ctx = vfs_context_current();
+ 	int options = XATTR_NOSECURITY;
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
+ 	uio_t auio;
+ 	int error;
+ 
 diff --git a/bsd/vfs/vfs_lookup.c b/bsd/vfs/vfs_lookup.c
 --- a/bsd/vfs/vfs_lookup.c
 +++ b/bsd/vfs/vfs_lookup.c
-@@ -1673,1 +1673,1 @@
+@@ -1670,7 +1670,7 @@
+ 	int error;
+ 	char *cp;               /* pointer into pathname argument */
+ 	uio_t auio;
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
+ 	int need_newpathbuf;
+ 	u_int linklen = 0;
+ 	struct componentname *cnp = &ndp->ni_cnd;
 diff --git a/bsd/vfs/vfs_quota.c b/bsd/vfs/vfs_quota.c
 --- a/bsd/vfs/vfs_quota.c
 +++ b/bsd/vfs/vfs_quota.c
-@@ -385,1 +385,1 @@
+@@ -382,7 +382,7 @@
+ 	off_t file_size;
+ 	uio_t auio;
+ 	int error = 0;
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
-@@ -443,1 +443,1 @@
+ 
+ 	context.vc_thread = current_thread();
+ 	context.vc_ucred = qfp->qf_cred;
+@@ -440,7 +440,7 @@
+ 	struct dqfilehdr header;
+ 	struct vfs_context context;
+ 	uio_t auio;
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
-@@ -770,1 +770,1 @@
+ 
+ 	auio = uio_createwithbuffer(1, 0, UIO_SYSSPACE, UIO_READ,
+ 	    &uio_buf[0], sizeof(uio_buf));
+@@ -767,7 +767,7 @@
+ 	int i, skip, last;
+ 	u_int32_t mask;
+ 	int error = 0;
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
-@@ -989,1 +989,1 @@
+ 
+ 
+ 	qf_lock(qfp);
+@@ -986,7 +986,7 @@
+ 	struct dqblk dqb, *dqblkp;
+ 	uio_t auio;
+ 	int error;
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
+ 
+ 	if (dq->dq_id == 0) {
+ 		dq->dq_flags &= ~DQ_MOD;
 diff --git a/bsd/vfs/vfs_subr.c b/bsd/vfs/vfs_subr.c
 --- a/bsd/vfs/vfs_subr.c
 +++ b/bsd/vfs/vfs_subr.c
-@@ -11024,1 +11024,1 @@
+@@ -11021,7 +11021,7 @@
+ 	uio_t auio = NULL;
+ 	int eofflag, siz = UIO_BUFF_SIZE, alloc_size = 0, nentries = 0;
+ 	int open_flag = 0, full_erase_flag = 0;
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
+ 	char *rbuf = NULL;
+ 	void *dir_pos;
+ 	void *dir_end;
 diff --git a/bsd/vfs/vfs_syscalls.c b/bsd/vfs/vfs_syscalls.c
 --- a/bsd/vfs/vfs_syscalls.c
 +++ b/bsd/vfs/vfs_syscalls.c
-@@ -7267,1 +7267,1 @@
+@@ -7264,7 +7264,7 @@
+ 	uio_t auio;
+ 	int error;
+ 	struct nameidata nd;
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
-@@ -10320,1 +10320,1 @@
+ 	bool put_vnode;
+ 
+ 	if (bufsize > INT32_MAX) {
+@@ -10317,7 +10317,7 @@
+ 	int spacetype = proc_is64bit(vfs_context_proc(&context)) ? UIO_USERSPACE64 : UIO_USERSPACE32;
+ 	off_t loff;
+ 	int error, numdirent;
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
-@@ -10619,1 +10619,1 @@
+ 
+ get_from_fd:
+ 	error = fp_getfvp(vfs_context_proc(&context), fd, &fp, &vp);
+@@ -10616,7 +10616,7 @@
+ 	struct attrlist attributelist;
+ 	vfs_context_t ctx = vfs_context_current();
+ 	int fd = uap->fd;
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
-@@ -10960,1 +10960,1 @@
+ 	kauth_action_t action;
+ 
+ 	AUDIT_ARG(fd, fd);
+@@ -10957,7 +10957,7 @@
+ 	size_t mallocsize;
+ 	uint32_t nameiflags;
+ 	vfs_context_t ctx = vfs_context_current();
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
-@@ -12912,1 +12912,1 @@
+ 
+ 	/* Start by copying in fsearchblock parameter list */
+ 	if (IS_64BIT_PROCESS(p)) {
+@@ -12909,7 +12909,7 @@
+ 	size_t namelen;
+ 	u_int32_t nameiflags;
+ 	int error;
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
-@@ -12996,1 +12996,1 @@
+ 
+ 	if (uap->options & (XATTR_NOSECURITY | XATTR_NODEFAULT)) {
+ 		return EINVAL;
+@@ -12993,7 +12993,7 @@
+ 	size_t attrsize = 0;
+ 	size_t namelen;
+ 	int error;
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
-@@ -13044,1 +13044,1 @@
+ 
+ 	if (uap->options & (XATTR_NOFOLLOW | XATTR_NOSECURITY | XATTR_NODEFAULT)) {
+ 		return EINVAL;
+@@ -13041,7 +13041,7 @@
+ struct setxattr_ctx {
+ 	struct nameidata nd;
+ 	char attrname[XATTR_MAXNAMELEN + 1];
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
-@@ -13140,1 +13140,1 @@
+ };
+ 
+ /*
+@@ -13137,7 +13137,7 @@
+ 	int spacetype = IS_64BIT_PROCESS(p) ? UIO_USERSPACE64 : UIO_USERSPACE32;
+ 	size_t namelen;
+ 	int error;
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
-@@ -13317,1 +13317,1 @@
+ 
+ 	if (uap->options & (XATTR_NOFOLLOW | XATTR_NOSECURITY | XATTR_NODEFAULT)) {
+ 		return EINVAL;
+@@ -13314,7 +13314,7 @@
+ 	size_t attrsize = 0;
+ 	u_int32_t nameiflags;
+ 	int error;
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
-@@ -13359,1 +13359,1 @@
+ 
+ 	if (uap->options & (XATTR_NOSECURITY | XATTR_NODEFAULT)) {
+ 		return EINVAL;
+@@ -13356,7 +13356,7 @@
+ 	int spacetype = proc_is64bit(p) ? UIO_USERSPACE64 : UIO_USERSPACE32;
+ 	size_t attrsize = 0;
+ 	int error;
 -	uio_stackbuf_t uio_buf[UIO_SIZEOF(1)];
 +	UIO_STACKBUF(uio_buf, 1);
+ 
+ 	if (uap->options & (XATTR_NOFOLLOW | XATTR_NOSECURITY | XATTR_NODEFAULT)) {
+ 		return EINVAL;
