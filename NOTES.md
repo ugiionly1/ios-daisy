@@ -65,7 +65,7 @@ Running log for ios-daisy (iOS 16 on Xiaomi Mi A2 Lite, daisy, MSM8953).
 - Stock LK accepts `fastboot boot` of a header-v0 image, including edited ones
 
 ## Log
-###December 26, 2026 — GICv2 Bring-up Research
+December 26, 2026 — GICv2 Bring-up Research
 
 Completed
 
