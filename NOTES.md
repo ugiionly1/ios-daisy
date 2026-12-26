@@ -65,6 +65,44 @@ Running log for ios-daisy (iOS 16 on Xiaomi Mi A2 Lite, daisy, MSM8953).
 - Stock LK accepts `fastboot boot` of a header-v0 image, including edited ones
 
 ## Log
+###December 26, 2026 — GICv2 Bring-up Research
+
+Completed
+
+- Applied "daisy-build.patch" successfully to XNU 8796.141.3.
+- Verified the Daisy platform header includes "DAISY_GICv2.h".
+- Created "DAISY_GICv2_IRQ.h".
+- Added GIC SPI and PPI interrupt specifier decoding.
+- Included the IRQ decoder in "DAISY.h".
+- Reviewed the GICv2 Distributor and CPU interface mappings.
+- Confirmed the existing GIC acknowledge and EOI helper functions.
+- Investigated XNU's "IOInterruptController" virtual interface.
+- Examined "GenericInterruptController" and "PassthruInterruptController".
+- Located platform interrupt-controller registration in "IOPlatformExpert".
+
+Important findings
+
+- XNU's generic interrupt-controller example is incomplete.
+- Standard GIC device-tree specifiers contain three cells.
+- XNU's base interrupt-controller implementation reads vector numbers directly, so GIC specifiers need proper translation.
+- A dedicated Daisy GICv2 controller is needed.
+
+Remaining work
+
+- Implement Daisy's GICv2 interrupt-controller class.
+- Allocate and initialize interrupt vectors.
+- Translate device-tree interrupt specifiers.
+- Implement hardware interrupt masking and dispatch.
+- Integrate GIC initialization with XNU's platform startup.
+- Verify timer and SMP interrupt handling.
+
+Current status
+
+GICv2 research and decoder groundwork completed. The actual interrupt-controller implementation is not yet complete.
+
+No successful XNU boot on the Mi A2 Lite yet.
+
+Target: iOS 16.7.15, build 20H380.
 ### November 22, 2026 — Daisy build configuration identified
 
 - Investigated the upstream XNU build system to determine how to select the custom Daisy machine configuration.
