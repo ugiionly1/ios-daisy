@@ -65,6 +65,215 @@ Running log for ios-daisy (iOS 16 on Xiaomi Mi A2 Lite, daisy, MSM8953).
 - Stock LK accepts `fastboot boot` of a header-v0 image, including edited ones
 
 ## Log
+### Daisy XNU GICv2 Research Log
+
+Date: December 26, 2026
+Research status: 100%
+Implementation status: Not yet implemented
+Target: Xiaomi Mi A2 Lite ("daisy", MSM8953)
+XNU base: "xnu-8796.141.3"
+
+1. Objective
+
+Determine how Daisy's Qualcomm GICv2 interrupt controller must integrate with Apple's XNU interrupt handling and IOKit controller architecture.
+
+The immediate goal is to establish the required architecture before implementing a Daisy-specific GICv2 driver.
+
+2. Hardware findings
+
+Daisy uses:
+
+- SoC: Qualcomm Snapdragon 625 (MSM8953)
+- CPU: 8× ARM Cortex-A53
+- GIC version: GICv2
+- Distributor base: "0x0B000000"
+- CPU interface base: "0x0B002000"
+- Register mapping size: "0x1000" each
+- Architectural timer frequency: 19.2 MHz
+- Device-tree GIC compatible: "qcom,msm-qgic2"
+- MPM compatible: "qcom,mpm-gic-msm8953"
+
+3. XNU interrupt entry
+
+The investigated interrupt path is:
+
+ARM64 IRQ exception
+       |
+       v
+    fleh_irq
+       |
+       v
+    sleh_irq
+       |
+       v
+PE_handle_ext_interrupt()
+       |
+       v
+gCPUIC->externalInterrupt()
+       |
+       v
+PassthruInterruptController
+       |
+       v
+Registered child handler
+
+"AppleARMSMP.cpp" implements "PE_handle_ext_interrupt()" and forwards external interrupt handling to "gCPUIC".
+
+4. PassthruInterruptController findings
+
+Relevant files:
+
+- "iokit/IOKit/PassthruInterruptController.h"
+- "iokit/Kernel/PassthruInterruptController.cpp"
+
+The passthrough controller is a bridge, not the hardware interrupt controller.
+
+Its "init()" method:
+
+- Attaches to the platform expert.
+- Registers itself under "IOPlatformInterruptController".
+- Creates a semaphore for child-controller registration.
+
+Its "registerInterrupt()" method stores:
+
+- Child interrupt handler
+- Child target
+- Child reference context
+- Child nub
+
+It then signals "child_sentinel".
+
+"waitForChildController()" blocks until the child registers and returns its target.
+
+"externalInterrupt()" forwards execution to the registered child handler.
+
+5. Apple ARM SMP findings
+
+Relevant file:
+
+"iokit/Kernel/arm/AppleARMSMP.cpp"
+
+Inside "cpu_boot_thread()":
+
+1. XNU creates "PassthruInterruptController".
+2. It initializes the controller.
+3. It waits for the child controller through "waitForChildController()".
+4. It stores the returned controller in "gAIC".
+5. It proceeds with CPU registration and startup.
+
+This establishes an important startup dependency: the child interrupt controller must register before the CPU boot thread can continue.
+
+The SMP implementation also uses the child controller for IPI operations when "aic_ipis" is enabled.
+
+6. IOService interrupt flow
+
+Relevant files:
+
+- "iokit/Kernel/IOService.cpp"
+- "iokit/Kernel/IOInterruptController.cpp"
+- "iokit/Kernel/IODeviceTreeSupport.cpp"
+
+The investigation established that:
+
+- "IOService::resolveInterrupt()" resolves the controller using the platform controller registry.
+- The interrupt specifier data is preserved as device-tree data.
+- "IOService::registerInterrupt()" delegates to the selected controller.
+- Enable and disable operations are also delegated.
+
+The GICv2 implementation must therefore understand the original GIC interrupt specifier rather than assume it is already a scalar interrupt number.
+
+7. GICv2 interrupt specifier decoding
+
+The existing Daisy definitions distinguish:
+
+- SPI: type 0
+- PPI: type 1
+
+The decoder maps:
+
+- SPI number to INTID "32 + number"
+- PPI number to INTID "16 + number"
+
+The third device-tree cell contains interrupt flags and must be interpreted appropriately.
+
+The decoded interrupt must be validated against the supported GIC interrupt ID range.
+
+8. Hardware interrupt handling requirements
+
+The existing Daisy GICv2 groundwork includes register definitions and helpers for:
+
+- GIC Distributor access
+- GIC CPU interface access
+- Reading "GICC_IAR"
+- Writing "GICC_EOIR"
+
+However, mapping the registers and reading their values does not constitute a complete interrupt controller implementation.
+
+A functional driver still needs to:
+
+- Initialize the Distributor and CPU interface.
+- Decode interrupt specifiers.
+- Register and maintain interrupt vectors.
+- Enable and disable interrupt sources.
+- Read and acknowledge pending interrupts.
+- Dispatch registered handlers.
+- Complete interrupts correctly.
+- Handle spurious interrupt IDs.
+- Support the required CPU and IPI behavior.
+
+9. Missing implementation discovered
+
+The XNU source tree contains:
+
+- "IOInterruptController"
+- "PassthruInterruptController"
+- "IOCPUInterruptController"
+- "GenericInterruptController" example
+
+However, the investigated tree does not contain an actual Daisy GICv2 child-controller implementation.
+
+"AppleInterruptController" is referenced by name, but its implementation is not present in this source tree.
+
+The passthrough header explicitly describes a child driver, typically supplied by a kext, registering itself.
+
+Main conclusion: Daisy needs a GICv2 child interrupt controller that registers with the passthrough bridge, unless an existing compatible external driver can provide that functionality.
+
+10. Implementation plan
+
+The next development phase should:
+
+1. Design a Daisy GICv2 "IOInterruptController" child driver.
+2. Integrate its initialization with the passthrough registration mechanism.
+3. Implement GICv2 interrupt specifier decoding.
+4. Implement vector registration and dispatch.
+5. Implement Distributor and CPU-interface initialization.
+6. Implement interrupt acknowledge and completion.
+7. Investigate CPU startup and IPI delivery.
+8. Build the complete XNU target.
+9. Only after a successful build, prepare a RAM-only boot test.
+
+11. Current project status
+
+Area| Status
+Daisy hardware identification| Researched
+GICv2 register layout| Researched
+XNU IRQ entry path| Traced
+Passthrough controller| Traced
+Child registration dependency| Identified
+Device-tree interrupt flow| Traced
+GICv2 child driver| Not implemented
+Full XNU build| Not confirmed successful
+XNU execution on Daisy| Not achieved
+
+Final research conclusion
+
+GICv2 integration research: 100%
+
+The central architectural requirement has been identified: a Daisy-specific GICv2 child interrupt controller must integrate with XNU's "PassthruInterruptController" and provide the hardware interrupt dispatch functionality expected by Apple's ARM SMP framework.
+
+This milestone represents completion of the research and design investigation, not completion of implementation or successful hardware boot.
+
+Next milestone: implement the Daisy GICv2 child controller. 
 ### December 26, 2026 — GICv2 Bring-up Research
 
 Completed
